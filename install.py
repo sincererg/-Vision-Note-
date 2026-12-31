@@ -37,6 +37,20 @@ def install_codex() -> Path:
     return dst
 
 
+def install_workbuddy() -> Path:
+    dst = Path.home() / ".workbuddy" / "skills" / "vision-note"
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(BASE_DIR / "skills" / "vision-note" / "SKILL.md", dst / "SKILL.md")
+    shutil.copytree(BASE_DIR / "vision_note", dst / "vision_note", ignore=_ignore, dirs_exist_ok=True)
+    py_exe = sys.executable.replace("\\", "/")
+    mcp_script = (BASE_DIR / "vision_note" / "mcp_server.py").resolve().as_posix()
+    cfg = {"mcpServers": {"vision-note": {"type": "stdio", "command": py_exe, "args": [mcp_script]}}}
+    print(f"[OK] 已安装到腾讯 WorkBuddy Skill 目录：{dst}")
+    print("请将以下内容合并到 %USERPROFILE%\\.workbuddy\\mcp.json（或 ~/.workbuddy/mcp.json），然后在客户端点击启用/信任：\n")
+    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    return dst
+
+
 def format_dsh_patch_yaml(py_exe: str, mcp_script: str) -> str:
     return "\n".join(
         [
@@ -138,14 +152,16 @@ def print_configs() -> None:
     print("\n[5] 豆包工作模式（Doubao Work）")
     print("打包 Skill: python install.py --build-doubao-zip")
     print(f'启动 HTTP MCP: "{py_exe}" "{mcp_script}" --transport http --host 127.0.0.1 --port 8766')
-    print("\n[6] ChatGPT Connectors / 远程 HTTP MCP")
+    print("\n[6] 腾讯 WorkBuddy（~/.workbuddy/mcp.json）")
+    print(json.dumps({"mcpServers": {"vision-note": {"type": "stdio", "command": py_exe, "args": [mcp_script]}}}, ensure_ascii=False, indent=2))
+    print("\n[7] ChatGPT Connectors / 远程 HTTP MCP")
     print(f'"{py_exe}" "{mcp_script}" --transport http --host 127.0.0.1 --port 8766')
     print("=" * 64)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="视界笔记 (Vision-Note) 安装与配置生成器")
-    parser.add_argument("--target", choices=["antigravity", "codex", "dsh"], default=None)
+    parser.add_argument("--target", choices=["antigravity", "codex", "dsh", "workbuddy"], default=None)
     parser.add_argument("--build-doubao-zip", action="store_true", help="打包豆包工作模式 Skill .zip 到 dist/")
     parser.add_argument("--print-config", action="store_true")
     args = parser.parse_args()
@@ -155,6 +171,8 @@ def main() -> None:
         install_codex()
     elif args.target == "dsh":
         install_dsh()
+    elif args.target == "workbuddy":
+        install_workbuddy()
     if args.build_doubao_zip:
         build_doubao_zip()
     if args.print_config or (args.target is None and not args.build_doubao_zip):

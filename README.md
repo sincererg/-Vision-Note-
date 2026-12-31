@@ -42,7 +42,7 @@
   4. **思维逻辑图**：`note.md` 内嵌标准 Mermaid `flowchart TD`，`document.html` 内置**零外部 CDN 的深浅色自适应 SVG 流程图**，并附「仅看重点 / 完整展开」与标注显隐开关。
 - **多视频跨篇总文档**：批量归档 `≥ 2` 篇（单条失败自动隔离，不中断整批）时自动产出对比总表、共性关键词、`[[wikilinks]]` 双向链接与跨视频结构总览图（`synthesis.md` + `synthesis.html`）。
 - **阅后安全清理空间**：文档满意并确认后，一键仅删除托管的大体积原视频文件，永久保留高清原图、Markdown 与离线 HTML。
-- **标准 MCP 双传输全平台互通**：同时支持 `stdio` 与 `Streamable HTTP`，暴露 **8 个 MCP 工具 + 3 个 Prompt 模板**，一份代码适配 Antigravity、Claude Code、Claude Desktop、Cursor、Windsurf、Cline、Codex、**DeepSeek Harness (`dsh`)**、**豆包工作模式**与 ChatGPT Connectors。
+- **标准 MCP 双传输全平台互通**：同时支持 `stdio` 与 `Streamable HTTP`，暴露 **8 个 MCP 工具 + 3 个 Prompt 模板**，一份代码适配 Antigravity、Claude Code、Claude Desktop、Cursor、Windsurf、Cline、Codex、**DeepSeek Harness (`dsh`)**、**豆包工作模式**、**WorkBuddy** 与 ChatGPT Connectors。
 
 ---
 
@@ -200,7 +200,17 @@ python install.py --target dsh
 </details>
 
 <details>
-<summary><b>7. ChatGPT Connectors / 远程 Streamable HTTP MCP</b></summary>
+<summary><b>7. 腾讯 WorkBuddy</b></summary>
+
+```bash
+python install.py --target workbuddy
+```
+自动安装 Skill 到 `~/.workbuddy/skills/vision-note` 并打印 `mcp.json` 配置片段，合并到 `%USERPROFILE%\.workbuddy\mcp.json`（或 `~/.workbuddy/mcp.json`）后在客户端启用并信任即可。完整步骤见：
+👉 [integrations/workbuddy/README.md](integrations/workbuddy/README.md) ｜ [mcp.json 模板](integrations/workbuddy/mcp.json)
+</details>
+
+<details>
+<summary><b>8. ChatGPT Connectors / 远程 Streamable HTTP MCP</b></summary>
 
 ```bash
 python vision_note/mcp_server.py --transport http --host 127.0.0.1 --port 8766

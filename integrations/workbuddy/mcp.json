@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vision-note": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "/ABSOLUTE/PATH/TO/vision-note/vision_note/mcp_server.py"
+      ]
+    }
+  }
+}

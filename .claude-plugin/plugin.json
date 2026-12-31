@@ -1,0 +1,10 @@
+{
+  "name": "vision-note",
+  "version": "1.1.0",
+  "description": "Zero-UI, agent-native low-token video-to-note archiver with transcript cleaning, selective real-frame inspection, chronological scannable notes, conditional mnemonics, Mermaid/SVG logic diagrams, and Obsidian vault.",
+  "author": {
+    "name": "sincererg"
+  },
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}

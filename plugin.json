@@ -1,0 +1,12 @@
+{
+  "name": "vision-note",
+  "displayName": "视界笔记 (Vision-Note)",
+  "version": "1.1.0",
+  "description": "零界面、AI 智能体原生的低 Token 视频归档插件：字幕清洗 + 按需看图 + 1→N 连贯图文笔记 + 条件口诀 + Mermaid/离线 SVG 思维逻辑图 + Obsidian 归档。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "帮我把这几个视频一键归档成视界笔记，输出连贯图文和思维逻辑图",
+    "按关键词搜索我的视界笔记归档库，合并生成跨视频规律总文档",
+    "以省 Token 的按需精读模式分析这篇笔记的真实原图并更新总结"
+  ]
+}

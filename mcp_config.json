@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vision-note": {
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/vision_note/mcp_server.py"]
+    }
+  }
+}

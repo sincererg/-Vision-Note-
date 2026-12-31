@@ -657,7 +657,7 @@ def refine_annotations(
                     "stage": st,
                     "alignment": f.get("alignment", "confirmed"),
                     "keywords": f.get("matchedKeywords") or [],
-                    "bbox": [0.06, 0.14, 0.94, 0.86],
+                    "bbox": None,
                     "title": f"{STAGE_LABELS.get(st, '节点')} · {f['timestampLabel']}",
                     "frameSummary": f"关键帧截图（{f['timestampLabel']}）：{speech[:60] if speech else '画面切换节点'}",
                     "keyPoints": [kp_default],

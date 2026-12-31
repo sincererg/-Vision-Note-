@@ -1,4 +1,4 @@
-"""视界笔记文档渲染器 v1.1：一眼抓重点 + 连贯 1→N 脉络 + 条件口诀 + Mermaid/离线 SVG 思维逻辑图。"""
+"""视界笔记文档渲染器 v1.1：一眼抓重点 + 单帧多点小框标注 & 旁侧要点小结 + 连贯 1→N 脉络 + 条件口诀 + Mermaid/离线 SVG 思维逻辑图。"""
 
 import base64
 import html
@@ -19,6 +19,9 @@ from .attention import (
 STAGE_BADGE_LABELS = {"concept": "概念", "practice": "推演", "summary": "总结"}
 KIND_COLORS = {"problem": "#2563eb", "step": "#16a34a", "mark": "#d97706", "speech": "#7c3aed"}
 STAGE_COLORS = {"concept": "#2563eb", "practice": "#16a34a", "summary": "#7c3aed"}
+PIN_PALETTE = ["#2563eb", "#16a34a", "#d97706", "#7c3aed", "#e11d48", "#0891b2"]
+CIRCLED_NUMS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"]
+MAX_OVERLAY_AREA = 0.62
 VISION_MODE_LABELS = {
     "selective": "按需抽帧精读",
     "zero_vision": "纯文本零视觉 Token",
@@ -35,6 +38,26 @@ def _clean_mnemonic(val: Any) -> str:
 
 def _strip_legacy_label(text: str) -> str:
     return _LEGACY_PREFIX_RE.sub("", str(text or "").strip()).strip()
+
+
+def _pin_badge_text(num: int) -> str:
+    return CIRCLED_NUMS[num - 1] if 1 <= num <= len(CIRCLED_NUMS) else f"({num})"
+
+
+def _is_valid_small_bbox(bbox: Any) -> bool:
+    """仅渲染紧凑局部小框；空值或面积超过 62% 的整屏大框一律抑制。"""
+    if not isinstance(bbox, list) or len(bbox) != 4:
+        return False
+    try:
+        x1, y1, x2, y2 = [max(0.0, min(1.0, float(v))) for v in bbox]
+    except (TypeError, ValueError):
+        return False
+    if x1 > x2:
+        x1, x2 = x2, x1
+    if y1 > y2:
+        y1, y2 = y2, y1
+    area = (x2 - x1) * (y2 - y1)
+    return 0.0004 <= area <= MAX_OVERLAY_AREA
 
 
 def _active_data(note: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -68,6 +91,7 @@ def _extract_point_view(p: Dict[str, Any], frame: Optional[Dict[str, Any]]) -> D
     color = STAGE_COLORS.get(stage, KIND_COLORS.get(kind, "#2563eb"))
 
     frame_summary = str(p.get("frameSummary") or p.get("boardText") or p.get("summary") or "").strip()
+    frame_takeaway = str(p.get("frameTakeaway") or "").strip()
     raw_kps = p.get("keyPoints")
     key_points: List[str] = []
     if isinstance(raw_kps, list) and raw_kps:
@@ -94,6 +118,8 @@ def _extract_point_view(p: Dict[str, Any], frame: Optional[Dict[str, Any]]) -> D
         "stageLabel": STAGE_BADGE_LABELS[stage],
         "color": color,
         "frameSummary": frame_summary,
+        "frameTakeaway": frame_takeaway,
+        "summary": str(p.get("summary") or "").strip(),
         "keyPoints": key_points,
         "contextBridge": context_bridge,
         "mnemonic": mnemonic,
@@ -101,6 +127,62 @@ def _extract_point_view(p: Dict[str, Any], frame: Optional[Dict[str, Any]]) -> D
         "fileName": str(frame.get("fileName") or "") if frame else "",
         "frameIndex": int(p.get("frameIndex", 0)),
     }
+
+
+def _group_views_by_frame(views: List[Dict[str, Any]], frames: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """按 frameIndex 聚合同帧多点小框标注，确保每张原图只渲染一次并在旁侧配齐说明与小结。"""
+    groups: List[Dict[str, Any]] = []
+    by_idx: Dict[int, Dict[str, Any]] = {}
+    for v in views:
+        fidx = v["frameIndex"]
+        if fidx not in by_idx:
+            fr = frames[fidx] if 0 <= fidx < len(frames) else {}
+            g = {
+                "frameIndex": fidx,
+                "timestamp": v["timestamp"] or str(fr.get("timestampLabel") or "").strip(),
+                "stage": v["stage"],
+                "stageLabel": v["stageLabel"],
+                "color": v["color"],
+                "fileName": v["fileName"] or str(fr.get("fileName") or ""),
+                "frameTitle": v["title"],
+                "frameSummary": v["frameSummary"],
+                "miniSummary": v["frameTakeaway"],
+                "contextBridge": v["contextBridge"],
+                "mnemonics": [],
+                "pins": [],
+            }
+            by_idx[fidx] = g
+            groups.append(g)
+        g = by_idx[fidx]
+        p_num = len(g["pins"]) + 1
+        pin = {
+            **v,
+            "pinIndex": p_num,
+            "pinColor": PIN_PALETTE[(p_num - 1) % len(PIN_PALETTE)],
+            "hasSmallBox": _is_valid_small_bbox(v.get("bbox")),
+        }
+        g["pins"].append(pin)
+        if not g["frameSummary"] and v["frameSummary"]:
+            g["frameSummary"] = v["frameSummary"]
+        if not g["miniSummary"] and v["frameTakeaway"]:
+            g["miniSummary"] = v["frameTakeaway"]
+        if not g["contextBridge"] and v["contextBridge"]:
+            g["contextBridge"] = v["contextBridge"]
+        if v["mnemonic"] and v["mnemonic"] not in g["mnemonics"]:
+            g["mnemonics"].append(v["mnemonic"])
+
+    for g in groups:
+        if len(g["pins"]) > 1:
+            short_titles = [p["title"] for p in g["pins"][:2]]
+            g["frameTitle"] = " / ".join(short_titles) + (f" 等 {len(g['pins'])} 点" if len(g["pins"]) > 2 else "")
+            if not g["miniSummary"]:
+                bits = [p["summary"] or p["title"] for p in g["pins"][:3] if (p["summary"] or p["title"])]
+                g["miniSummary"] = "；".join(bits)
+        elif not g["miniSummary"] and g["pins"]:
+            p0 = g["pins"][0]
+            if p0["summary"] and p0["summary"] != g["frameSummary"]:
+                g["miniSummary"] = p0["summary"]
+    return groups
 
 
 def _collect_mnemonics(note: Dict[str, Any], views: List[Dict[str, Any]]) -> List[str]:
@@ -253,11 +335,15 @@ def _data_uri(images_dir: Path, file_name: str) -> str:
 
 
 def render_note_markdown(note: Dict[str, Any], related_links: Optional[List[Dict[str, str]]] = None) -> str:
-    """生成 Obsidian 兼容的 v1.1 Markdown：一眼抓重点 → 1→N 连贯图文 → 条件口诀 → 行文脉络 → Mermaid 逻辑图。"""
+    """生成 Obsidian 兼容的 v1.1 Markdown：一眼抓重点 → 同帧多点标注图文 → 条件口诀 → 行文脉络 → Mermaid 逻辑图。"""
     title = str(note.get("title") or "未命名视界笔记")
     frames, pts = _active_data(note)
     ordered_pts = _chronological_points(pts, frames)
-    views = [_extract_point_view(p, frames[int(p.get("frameIndex", 0))] if 0 <= int(p.get("frameIndex", 0)) < len(frames) else None) for p in ordered_pts]
+    views = [
+        _extract_point_view(p, frames[int(p.get("frameIndex", 0))] if 0 <= int(p.get("frameIndex", 0)) < len(frames) else None)
+        for p in ordered_pts
+    ]
+    groups = _group_views_by_frame(views, frames)
     mnemonics = _collect_mnemonics(note, views)
     narrative = _get_narrative_flow(note, ordered_pts)
     diagram = _get_logic_diagram(note, ordered_pts, title)
@@ -271,6 +357,7 @@ def render_note_markdown(note: Dict[str, Any], related_links: Optional[List[Dict
     vision_mode = str(note.get("visionMode") or "selective")
     pattern = str(note.get("pattern") or "general")
     created_at = str(note.get("createdAt") or "")
+    pin_total = sum(1 for v in views if _is_valid_small_bbox(v.get("bbox")))
 
     tags_yaml = "\n".join(f"  - {k}" for k in ["vision-note", pattern, *keywords[:6]])
     fm_lines = [
@@ -287,7 +374,7 @@ def render_note_markdown(note: Dict[str, Any], related_links: Optional[List[Dict
         fm_lines.append(f"text_saved_percent: {text_saved_pct}")
     fm_lines.extend(["tags:", tags_yaml, "---", ""])
 
-    metrics = f"保留 **{len(views)}** 个节点 / **{len(frames)}** 张原图 ｜ 视觉 Token 节省 **`{saved_pct}%`**"
+    metrics = f"共 **{len(groups)}** 张原图 / **{pin_total}** 个小框标注 ｜ 视觉 Token 节省 **`{saved_pct}%`**"
     if float(text_saved_pct or 0) > 0:
         metrics += f" ｜ 字幕清洗压缩 **`{text_saved_pct}%`**"
     metrics += f" ｜ 模式：`{VISION_MODE_LABELS.get(vision_mode, vision_mode)}`"
@@ -318,21 +405,38 @@ def render_note_markdown(note: Dict[str, Any], related_links: Optional[List[Dict
     lines.extend(toc + [""])
 
     lines.extend(["## 一、连贯图文精读", ""])
-    for idx, v in enumerate(views, start=1):
-        ts_part = f"`[{v['timestamp']}]` " if v["timestamp"] else ""
-        lines.append(f"### {idx}. {ts_part}{v['title']}（{v['stageLabel']}）")
-        if v["frameSummary"]:
-            lines.append(f"**截图内容**：{v['frameSummary']}")
-        if v["fileName"]:
-            lines.append(f"![{v['timestamp'] or f'节点{idx}'} 原画面](images/{v['fileName']})")
-        if v["keyPoints"]:
-            lines.append("**关键点**：")
-            for kp in v["keyPoints"]:
-                lines.append(f"- {kp}")
-        if v["contextBridge"]:
-            lines.append(f"**衔接说明**：{v['contextBridge']}")
-        if v["mnemonic"]:
-            lines.append(f"> **口诀**：{v['mnemonic']}")
+    for f_num, g in enumerate(groups, start=1):
+        ts_part = f"`[{g['timestamp']}]` " if g["timestamp"] else ""
+        lines.append(f"### {f_num}. {ts_part}{g['frameTitle']}（{g['stageLabel']}）")
+        if g["frameSummary"]:
+            lines.append(f"**截图内容**：{g['frameSummary']}")
+        if g["fileName"]:
+            lines.append(f"![{g['timestamp'] or f'帧{f_num}'} 原画面](images/{g['fileName']})")
+
+        if len(g["pins"]) > 1:
+            lines.append("**画面要点标注**：")
+            for pin in g["pins"]:
+                badge = _pin_badge_text(pin["pinIndex"])
+                detail = "；".join(pin["keyPoints"]) if pin["keyPoints"] else pin["summary"]
+                if detail:
+                    lines.append(f"- **{badge} {pin['title']}**：{detail}")
+                else:
+                    lines.append(f"- **{badge} {pin['title']}**")
+            if g["miniSummary"]:
+                lines.append(f"**本帧小结**：{g['miniSummary']}")
+        elif g["pins"]:
+            p0 = g["pins"][0]
+            if p0["keyPoints"]:
+                lines.append("**关键点**：")
+                for kp in p0["keyPoints"]:
+                    lines.append(f"- {kp}")
+            if g["miniSummary"] and g["miniSummary"] != g["frameSummary"]:
+                lines.append(f"**本帧小结**：{g['miniSummary']}")
+
+        if g["contextBridge"]:
+            lines.append(f"**衔接说明**：{g['contextBridge']}")
+        for m in g["mnemonics"]:
+            lines.append(f"> **口诀**：{m}")
         lines.append("")
 
     if mnemonics:
@@ -371,12 +475,16 @@ def render_note_html(
     images_dir: Path,
     related_links: Optional[List[Dict[str, str]]] = None,
 ) -> str:
-    """生成零外部 CDN、高可读性、带目录侧边栏、重点速览开关与离线 SVG 思维逻辑图的单文件 HTML。"""
+    """生成零外部 CDN、支持单帧多小框标注 + 旁侧要点说明/小结双向联动的离线 HTML。"""
     title_raw = str(note.get("title") or "未命名视界笔记")
     title = html.escape(title_raw)
     frames, pts = _active_data(note)
     ordered_pts = _chronological_points(pts, frames)
-    views = [_extract_point_view(p, frames[int(p.get("frameIndex", 0))] if 0 <= int(p.get("frameIndex", 0)) < len(frames) else None) for p in ordered_pts]
+    views = [
+        _extract_point_view(p, frames[int(p.get("frameIndex", 0))] if 0 <= int(p.get("frameIndex", 0)) < len(frames) else None)
+        for p in ordered_pts
+    ]
+    groups = _group_views_by_frame(views, frames)
     mnemonics = _collect_mnemonics(note, views)
     narrative = _get_narrative_flow(note, ordered_pts)
     diagram = _get_logic_diagram(note, ordered_pts, title_raw)
@@ -391,6 +499,7 @@ def render_note_html(
     text_saved_pct = sav.get("textSavedPercent", 0)
     vision_mode = str(note.get("visionMode") or "selective")
     vision_label = VISION_MODE_LABELS.get(vision_mode, vision_mode)
+    total_pins = sum(1 for g in groups for p in g["pins"] if p["hasSmallBox"])
 
     uris = {i: _data_uri(images_dir, str(f["fileName"])) for i, f in enumerate(frames) if f.get("fileName")}
 
@@ -398,10 +507,10 @@ def render_note_html(
     if exec_sum or takeaways:
         toc.append('<a href="#sec-tldr" class="toc-link toc-group">一眼抓重点</a>')
     toc.append('<a href="#sec-steps" class="toc-link toc-group">一、连贯图文精读</a>')
-    for idx, v in enumerate(views, start=1):
+    for f_num, g in enumerate(groups, start=1):
         toc.append(
-            f'<a href="#step-{idx}" class="toc-link toc-sub">'
-            f'<span class="toc-ts">{html.escape(v["timestamp"])}</span>{idx}. {html.escape(v["title"])}</a>'
+            f'<a href="#step-{f_num}" class="toc-link toc-sub">'
+            f'<span class="toc-ts">{html.escape(g["timestamp"])}</span>{f_num}. {html.escape(g["frameTitle"])}</a>'
         )
     if mnemonics:
         toc.append('<a href="#sec-mnem" class="toc-link toc-group">二、记忆口诀</a>')
@@ -420,46 +529,79 @@ def render_note_html(
         ul_h = f"<ul>{lis}</ul>" if lis else ""
         parts.append(f'<section id="sec-tldr" class="card tldr-card"><h2>一眼抓重点</h2>{sum_p}{ul_h}</section>')
 
-    step_cards: List[str] = []
-    for idx, v in enumerate(views, start=1):
-        uri = uris.get(v["frameIndex"], "")
-        color = v["color"]
+    frame_cards: List[str] = []
+    for f_num, g in enumerate(groups, start=1):
+        uri = uris.get(g["frameIndex"], "")
+        stage_color = g["color"]
+        pin_overlays: List[str] = []
+        callout_items: List[str] = []
+        is_multi = len(g["pins"]) > 1
+
+        for pin in g["pins"]:
+            pin_key = f"{f_num}-{pin['pinIndex']}"
+            pcolor = pin["pinColor"]
+            if pin["hasSmallBox"]:
+                x1, y1, x2, y2 = [max(0.0, min(1.0, float(val))) for val in pin["bbox"]]
+                pin_overlays.append(
+                    f'<div class="pin" data-pin="{pin_key}" '
+                    f'style="left:{x1*100:.2f}%;top:{y1*100:.2f}%;'
+                    f'width:{max(0.02, x2-x1)*100:.2f}%;height:{max(0.02, y2-y1)*100:.2f}%;'
+                    f'--pin-color:{pcolor};border-color:{pcolor};background:{pcolor}14;">'
+                    f'<span class="dot" style="background:{pcolor}">{pin["pinIndex"]}</span></div>'
+                )
+
+            kp_html = ""
+            if pin["keyPoints"]:
+                kp_lis = "".join(f"<li>{html.escape(kp)}</li>" for kp in pin["keyPoints"])
+                kp_html = f"<ul>{kp_lis}</ul>"
+            elif pin["summary"]:
+                kp_html = f'<p class="callout-desc">{html.escape(pin["summary"])}</p>'
+
+            badge_num = f'<span class="c-num" style="background:{pcolor}">{pin["pinIndex"]}</span>' if (is_multi or pin["hasSmallBox"]) else ""
+            item_title = html.escape(pin["title"])
+            if is_multi or pin["hasSmallBox"]:
+                callout_items.append(
+                    f'<div class="callout-item" data-pin="{pin_key}" style="--pin-color:{pcolor}">'
+                    f'<div class="callout-head">{badge_num}<strong>{item_title}</strong></div>'
+                    f'{kp_html}</div>'
+                )
+            else:
+                callout_items.append(
+                    f'<div class="kp-box"><strong>关键点</strong>{kp_html}</div>'
+                )
+
         shot_html = ""
         if uri:
-            bbox = v["bbox"] if isinstance(v["bbox"], list) and len(v["bbox"]) == 4 else [0.08, 0.14, 0.92, 0.86]
-            x1, y1, x2, y2 = [max(0.0, min(1.0, float(val))) for val in bbox]
             shot_html = (
-                f'<div class="shot"><img src="{uri}" alt="{html.escape(v["title"])}"/>'
-                f'<div class="pin" style="left:{x1*100:.2f}%;top:{y1*100:.2f}%;'
-                f'width:{max(0.02, x2-x1)*100:.2f}%;height:{max(0.02, y2-y1)*100:.2f}%;'
-                f'border-color:{color};background:{color}18;">'
-                f'<span class="dot" style="background:{color}">{idx}</span></div></div>'
+                f'<div class="frame-media"><div class="shot">'
+                f'<img src="{uri}" alt="{html.escape(g["frameTitle"])}"/>'
+                f'{"".join(pin_overlays)}</div></div>'
             )
-        fs_html = f'<p class="frame-sum"><strong>截图内容：</strong>{html.escape(v["frameSummary"])}</p>' if v["frameSummary"] else ""
-        kp_html = ""
-        if v["keyPoints"]:
-            kp_lis = "".join(f"<li>{html.escape(kp)}</li>" for kp in v["keyPoints"])
-            kp_html = f'<div class="kp-box"><strong>关键点</strong><ul>{kp_lis}</ul></div>'
-        bridge_html = (
-            f'<p class="bridge"><strong>衔接说明：</strong>{html.escape(v["contextBridge"])}</p>'
-            if v["contextBridge"]
-            else ""
+
+        fs_html = f'<p class="frame-sum"><strong>截图内容：</strong>{html.escape(g["frameSummary"])}</p>' if g["frameSummary"] else ""
+        mini_html = f'<div class="mini-sum"><strong>本帧小结：</strong>{html.escape(g["miniSummary"])}</div>' if g["miniSummary"] else ""
+        bridge_html = f'<p class="bridge"><strong>衔接说明：</strong>{html.escape(g["contextBridge"])}</p>' if g["contextBridge"] else ""
+        mnem_html = "".join(f'<div class="mnem-pill"><strong>口诀：</strong>{html.escape(m)}</div>' for m in g["mnemonics"])
+
+        pin_count_badge = (
+            f'<span class="pin-chip">{sum(1 for p in g["pins"] if p["hasSmallBox"])} 处小框</span>'
+            if any(p["hasSmallBox"] for p in g["pins"])
+            else '<span class="pin-chip muted">参考帧</span>'
         )
-        mnem_html = (
-            f'<div class="mnem-pill"><strong>口诀：</strong>{html.escape(v["mnemonic"])}</div>'
-            if v["mnemonic"]
-            else ""
-        )
-        step_cards.append(
-            f'<article id="step-{idx}" class="card step-card">'
+        grid_cls = "frame-grid" if shot_html else "frame-grid single-col"
+        frame_cards.append(
+            f'<article id="step-{f_num}" class="card frame-card">'
             f'<div class="head">'
-            f'<span class="step-num" style="background:{color}">{idx}</span>'
-            f'<h3>{html.escape(v["title"])}</h3>'
-            f'<span class="badge" style="background:{color}18;color:{color};border:1px solid {color}44">{html.escape(v["stageLabel"])}</span>'
-            + (f'<span class="ts">{html.escape(v["timestamp"])}</span>' if v["timestamp"] else "")
-            + f'</div>{fs_html}{shot_html}{kp_html}{bridge_html}{mnem_html}</article>'
+            f'<span class="step-num" style="background:{stage_color}">{f_num}</span>'
+            f'<h3>{html.escape(g["frameTitle"])}</h3>'
+            f'<span class="badge" style="background:{stage_color}18;color:{stage_color};border:1px solid {stage_color}44">{html.escape(g["stageLabel"])}</span>'
+            f'{pin_count_badge}'
+            + (f'<span class="ts">{html.escape(g["timestamp"])}</span>' if g["timestamp"] else "")
+            + f'</div><div class="{grid_cls}">{shot_html}'
+            f'<div class="frame-panel">{fs_html}<div class="callout-list">{"".join(callout_items)}</div>{mini_html}{bridge_html}{mnem_html}</div>'
+            f'</div></article>'
         )
-    parts.append(f'<section id="sec-steps"><h2>一、连贯图文精读</h2><div class="timeline">{"".join(step_cards)}</div></section>')
+    parts.append(f'<section id="sec-steps"><h2>一、连贯图文精读</h2><div class="timeline">{"".join(frame_cards)}</div></section>')
 
     if mnemonics:
         mn_items = "".join(f"<blockquote>{html.escape(m)}</blockquote>" for m in mnemonics)
@@ -486,7 +628,7 @@ def render_note_html(
     if str(note.get("pattern") or "") == "trading":
         parts.append('<p class="disclaimer">风险提示：本文仅基于公开视频画面与口述做客观结构化复盘，不构成任何投资或交易建议。</p>')
 
-    meta_text = f"{len(views)} 个节点 · {len(frames)} 张原图 · 视觉 Token 省 {saved_pct}%"
+    meta_text = f"{len(groups)} 张原图 · {total_pins} 个小框标注 · 视觉 Token 省 {saved_pct}%"
     if float(text_saved_pct or 0) > 0:
         meta_text += f" · 字幕清洗压缩 {text_saved_pct}%"
     meta_text += f" · {vision_label}"
@@ -497,9 +639,9 @@ def render_note_html(
 <title>{title} — 视界笔记</title>
 <style>
 *{{box-sizing:border-box}}
-:root{{--bg:#f4f6fb;--surface:#fff;--text:#1e293b;--muted:#64748b;--border:#e2e8f0;--accent:#2563eb;--soft:#eff6ff;--kp-bg:#f0fdf4;--kp-border:#86efac;--mn-bg:#f5f3ff;--mn-border:#c4b5fd}}
-body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.65}}
-.layout{{display:grid;grid-template-columns:280px 1fr;min-height:100vh}}
+:root{{--bg:#f4f6fb;--surface:#fff;--text:#1e293b;--muted:#64748b;--border:#e2e8f0;--accent:#2563eb;--soft:#eff6ff;--kp-bg:#f0fdf4;--kp-border:#86efac;--sum-bg:#f8fafc;--mn-bg:#f5f3ff;--mn-border:#c4b5fd}}
+body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}}
+.layout{{display:grid;grid-template-columns:268px 1fr;min-height:100vh}}
 .sidebar{{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--border);padding:18px 14px}}
 .brand{{font-weight:700;color:var(--accent);font-size:15px;margin-bottom:10px}}
 .controls{{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}}
@@ -510,7 +652,7 @@ body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang
 .toc-group{{font-weight:600;color:var(--text);margin-top:10px}}
 .toc-sub{{padding-left:14px;font-size:12px}}
 .toc-ts{{font-family:monospace;color:var(--accent);margin-right:6px}}
-.main{{max-width:920px;width:100%;margin:0 auto;padding:24px 20px 64px}}
+.main{{max-width:1180px;width:100%;margin:0 auto;padding:24px 20px 64px}}
 .hero,.card{{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:16px}}
 .hero h1{{margin:0 0 8px;font-size:22px}}
 .meta{{font-size:13px;color:var(--muted);margin-bottom:10px}}
@@ -519,23 +661,38 @@ body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang
 .tldr-lead{{margin:6px 0 10px;font-size:14px}}
 section>h2,.card>h2{{font-size:18px;margin:0 0 12px}}
 section>h2{{border-left:4px solid var(--accent);padding-left:10px;margin-top:20px}}
-.timeline{{display:flex;flex-direction:column;gap:14px}}
-.step-card{{margin-bottom:0}}
-.head{{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}}
+.timeline{{display:flex;flex-direction:column;gap:16px}}
+.frame-card{{margin-bottom:0}}
+.head{{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}}
 .head h3{{margin:0;font-size:16px}}
 .step-num{{width:24px;height:24px;border-radius:999px;color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}}
 .badge{{font-size:12px;padding:1px 8px;border-radius:999px;font-weight:600}}
+.pin-chip{{font-size:12px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--accent);border:1px solid #bfdbfe}}
+.pin-chip.muted{{background:var(--bg);color:var(--muted);border-color:var(--border)}}
 .ts{{font-family:monospace;font-size:12px;background:var(--bg);padding:2px 7px;border-radius:4px;margin-left:auto}}
-.frame-sum{{margin:0 0 10px;font-size:14px}}
-.shot{{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border);margin-bottom:10px;background:#0f172a}}
+.frame-grid{{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,1fr);gap:16px;align-items:start}}
+.frame-grid.single-col{{grid-template-columns:1fr}}
+.shot{{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border);background:#0f172a}}
 .shot img{{width:100%;display:block}}
-.pin{{position:absolute;border:2px solid var(--accent);border-radius:6px;pointer-events:none;transition:opacity .15s}}
-.hide-pins .pin{{opacity:0}}
-.dot{{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:999px;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}}
-.kp-box{{background:var(--kp-bg);border:1px solid var(--kp-border);border-radius:8px;padding:10px 14px;margin:8px 0;font-size:14px}}
-.kp-box ul{{margin:6px 0 0;padding-left:18px}}
-.bridge{{margin:8px 0 0;font-size:13px;color:var(--muted)}}
-.mnem-pill,.mnem-section blockquote{{background:var(--mn-bg);border-left:4px solid #7c3aed;border-radius:6px;padding:8px 12px;margin:10px 0 0;font-size:13px}}
+.pin{{position:absolute;border:2px solid var(--pin-color,var(--accent));border-radius:5px;cursor:pointer;transition:opacity .15s,box-shadow .15s,border-width .15s,background-color .15s}}
+.pin.active{{border-width:3px;box-shadow:0 0 0 3px #ffffffcc,0 0 12px rgba(15,23,42,.45);z-index:5}}
+.hide-pins .pin{{opacity:0;pointer-events:none}}
+.dot{{position:absolute;top:-10px;left:-10px;width:20px;height:20px;border-radius:999px;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}}
+.frame-panel{{display:flex;flex-direction:column;gap:10px}}
+.frame-sum{{margin:0;font-size:13px;color:var(--muted)}}
+.callout-list{{display:flex;flex-direction:column;gap:8px}}
+.callout-item{{border:1px solid var(--border);border-left:4px solid var(--pin-color,var(--accent));border-radius:8px;padding:9px 11px;background:var(--surface);font-size:13px;cursor:pointer;transition:border-color .15s,background-color .15s,box-shadow .15s}}
+.callout-item.active,.callout-item:hover{{background:var(--soft);box-shadow:0 0 0 1px var(--pin-color,var(--accent))}}
+.callout-head{{display:flex;align-items:center;gap:7px;margin-bottom:4px}}
+.callout-head strong{{font-size:13px}}
+.c-num{{width:20px;height:20px;flex:0 0 20px;border-radius:999px;color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}}
+.callout-item ul,.kp-box ul{{margin:4px 0 0;padding-left:18px}}
+.callout-item li,.kp-box li{{margin-bottom:2px}}
+.callout-desc{{margin:4px 0 0}}
+.kp-box{{background:var(--kp-bg);border:1px solid var(--kp-border);border-radius:8px;padding:10px 12px;font-size:13px}}
+.mini-sum{{background:var(--sum-bg);border-left:3px solid var(--accent);border-radius:6px;padding:8px 11px;font-size:13px}}
+.bridge{{margin:0;font-size:12px;color:var(--muted)}}
+.mnem-pill,.mnem-section blockquote{{background:var(--mn-bg);border-left:4px solid #7c3aed;border-radius:6px;padding:8px 12px;margin:0;font-size:13px}}
 .compact-mode .bridge,.compact-mode .frame-sum{{display:none}}
 .flow-list{{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}}
 .svg-wrap{{overflow-x:auto;padding:4px 0}}
@@ -549,9 +706,10 @@ section>h2{{border-left:4px solid var(--accent);padding-left:10px;margin-top:20p
 .mm-bar{{margin:8px 0 4px}}
 pre{{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow-x:auto;font-size:12px;margin:0}}
 .disclaimer{{font-size:12px;color:var(--muted);text-align:center;margin-top:20px}}
+@media(max-width:960px){{.frame-grid{{grid-template-columns:1fr}}}}
 @media(max-width:860px){{.layout{{grid-template-columns:1fr}}.sidebar{{position:static;height:auto;border-right:none;border-bottom:1px solid var(--border)}}}}
-@media(prefers-color-scheme:dark){{:root{{--bg:#0f172a;--surface:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554;--kp-bg:#052e16;--kp-border:#166534;--mn-bg:#2e1065;--mn-border:#6d28d9}}.kw{{border-color:#1d4ed8}}}}
-@media print{{.sidebar,.controls,.mm-details{{display:none}}.layout{{display:block}}.main{{max-width:100%;padding:0}}.card{{break-inside:avoid}}}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0f172a;--surface:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554;--kp-bg:#052e16;--kp-border:#166534;--sum-bg:#0f172a;--mn-bg:#2e1065;--mn-border:#6d28d9}}.kw,.pin-chip{{border-color:#1d4ed8}}}}
+@media print{{.sidebar,.controls,.mm-details{{display:none}}.layout{{display:block}}.main{{max-width:100%;padding:0}}.frame-card{{break-inside:avoid}}}}
 </style></head><body><div class="layout">
 <nav class="sidebar">
 <div class="brand">视界笔记 v1.1</div>
@@ -565,6 +723,17 @@ pre{{background:var(--bg);border:1px solid var(--border);border-radius:8px;paddi
 <script>
 const bp=document.getElementById('tog-pins');bp.onclick=()=>{{const h=document.body.classList.toggle('hide-pins');bp.textContent=h?'显示标注':'隐藏标注';}};
 const bc=document.getElementById('tog-compact');bc.onclick=()=>{{const c=document.body.classList.toggle('compact-mode');bc.textContent=c?'完整展开':'仅看重点';}};
+const setActive=(key,on)=>{{document.querySelectorAll(`[data-pin="${{key}}"]`).forEach(el=>el.classList.toggle('active',on));}};
+document.querySelectorAll('[data-pin]').forEach(el=>{{
+  const key=el.dataset.pin;
+  el.addEventListener('mouseenter',()=>setActive(key,true));
+  el.addEventListener('mouseleave',()=>setActive(key,false));
+  el.addEventListener('click',()=>{{
+    const willOn=!el.classList.contains('active');
+    document.querySelectorAll('[data-pin].active').forEach(x=>x.classList.remove('active'));
+    if(willOn)setActive(key,true);
+  }});
+}});
 const cm=document.getElementById('copy-mm');if(cm){{cm.onclick=async()=>{{const txt=document.getElementById('mm-src').innerText;try{{await navigator.clipboard.writeText(txt);cm.textContent='已复制';setTimeout(()=>cm.textContent='复制源码',1600);}}catch(e){{cm.textContent='请手动复制';}}}};}}
 </script></body></html>"""
 

@@ -276,8 +276,8 @@ def _handle_tool(name: str, args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]
                 "frames": all_frames,
                 "instruction": (
                     "省 Token 原则：优先依据 cleanedTranscript 梳理 1→N 连贯脉络，仅打开 recommendedInspectFrames 中的少量真实原图 .jpg 核对画面。"
-                    "输出规范：每个节点先总结截图内容 → 直接列出关键点（勿强行标为隐蔽细节）→ 仅视频确实有口诀时才写 mnemonic（没有就留空）→ "
-                    "补齐 executiveSummary、coreTakeaways、narrativeFlow 与 logicDiagram，完成后调用 vision_note_commit_annotations。"
+                    "小框标注规范：对实际查看的每一帧，在同一 frameIndex 下拆出 2–4 个紧贴局部元素的小框（如价格区、公式行、代码段、副图指标），严禁画整屏大框；未看图的参考帧设 bbox=null。"
+                    "同时提供简洁的 frameSummary（截图内容）、keyPoints（要点说明）、frameTakeaway（本帧小结），仅视频确实有口诀时才写 mnemonic，补齐 executiveSummary、coreTakeaways、narrativeFlow 与 logicDiagram，完成后调用 vision_note_commit_annotations。"
                 ),
             }, False
 

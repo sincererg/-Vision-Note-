@@ -267,6 +267,85 @@ class TestVisionNoteV11(unittest.TestCase):
         self.assertEqual(status_data["version"], "1.1.0")
         self.assertIn("visionMode", status_data)
 
+    def test_multipin_small_boxes_and_giant_box_suppression(self):
+        self.assertFalse((ROOT / "docs" / "INTRO_TEMPLATES.md").exists())
+        readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("INTRO_TEMPLATES", readme_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            imgs = Path(tmp) / "images"
+            imgs.mkdir()
+            (imgs / "frame_01_01-50.jpg").write_bytes(b"\xff\xd8\xff\xe0test")
+            (imgs / "frame_02_02-54.jpg").write_bytes(b"\xff\xd8\xff\xe0test")
+            (imgs / "frame_03_04-50.jpg").write_bytes(b"\xff\xd8\xff\xe0test")
+            frames = [
+                {"timestampLabel": "01:50", "fileName": "frame_01_01-50.jpg", "stage": "concept", "enabled": True},
+                {"timestampLabel": "02:54", "fileName": "frame_02_02-54.jpg", "stage": "concept", "enabled": True},
+                {"timestampLabel": "04:50", "fileName": "frame_03_04-50.jpg", "stage": "practice", "enabled": True},
+            ]
+            pts = normalize_points(
+                [
+                    {
+                        "frameIndex": 0,
+                        "timestamp": "01:50",
+                        "stage": "concept",
+                        "title": "价格与均线栏",
+                        "bbox": [0.34, 0.03, 0.56, 0.13],
+                        "frameSummary": "ETH 30m 图表",
+                        "frameTakeaway": "放量突破 MA60 启动",
+                        "keyPoints": ["现价 2,427.71"],
+                    },
+                    {
+                        "frameIndex": 0,
+                        "timestamp": "01:50",
+                        "stage": "concept",
+                        "title": "MACD 金叉放大",
+                        "bbox": [0.85, 0.68, 0.93, 0.90],
+                        "keyPoints": ["红柱上穿零轴"],
+                    },
+                    {
+                        "frameIndex": 1,
+                        "timestamp": "02:54",
+                        "stage": "concept",
+                        "title": "参考帧无框",
+                        "bbox": None,
+                        "keyPoints": ["未看图仅保留文字"],
+                    },
+                    {
+                        "frameIndex": 2,
+                        "timestamp": "04:50",
+                        "stage": "practice",
+                        "title": "过大框应抑制",
+                        "bbox": [0.02, 0.02, 0.98, 0.98],
+                        "keyPoints": ["面积超过 62% 不应画整屏大框"],
+                    },
+                ],
+                frames,
+            )
+            note = {
+                "id": "vn_multipin",
+                "title": "多小框测试",
+                "pattern": "trading",
+                "frames": frames,
+                "attentionPoints": pts,
+                "executiveSummary": "测试同帧多小框与旁侧小结。",
+                "coreTakeaways": ["小框精确定位"],
+            }
+            md = render_note_markdown(note)
+            html_doc = render_note_html(note, imgs)
+
+            # 同帧图片只渲染一次，且含 ① ② 编号与本帧小结
+            self.assertEqual(md.count("images/frame_01_01-50.jpg"), 1)
+            self.assertIn("① 价格与均线栏", md)
+            self.assertIn("② MACD 金叉放大", md)
+            self.assertIn("**本帧小结**：放量突破 MA60 启动", md)
+
+            # HTML 含并排布局、刚好 2 个小框（None 与整屏大框均被抑制）
+            self.assertIn('class="frame-grid"', html_doc)
+            self.assertEqual(html_doc.count('class="pin"'), 2)
+            self.assertEqual(html_doc.count('class="callout-item"'), 2)
+            self.assertIn('class="mini-sum"', html_doc)
+
 
 if __name__ == "__main__":
     unittest.main()

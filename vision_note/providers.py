@@ -111,24 +111,24 @@ def _extract_json(text: str) -> Dict[str, Any]:
         raise RuntimeError("模型未返回合法 JSON 标注结果。")
 
 
-def _clean_bbox(raw: Any) -> List[float]:
+def _clean_bbox(raw: Any) -> Optional[List[float]]:
     if not isinstance(raw, list) or len(raw) != 4:
-        return [0.08, 0.14, 0.92, 0.86]
+        return None
     vals = []
     for v in raw:
         try:
             vals.append(max(0.0, min(1.0, float(v))))
         except (TypeError, ValueError):
-            vals.append(0.5)
+            return None
     x1, y1, x2, y2 = vals
     if x1 > x2:
         x1, x2 = x2, x1
     if y1 > y2:
         y1, y2 = y2, y1
     if x2 - x1 < 0.02:
-        x2 = min(1.0, x1 + 0.05)
+        x2 = min(1.0, x1 + 0.02)
     if y2 - y1 < 0.02:
-        y2 = min(1.0, y1 + 0.05)
+        y2 = min(1.0, y1 + 0.02)
     return [round(x1, 4), round(y1, 4), round(x2, 4), round(y2, 4)]
 
 
@@ -137,7 +137,7 @@ def normalize_points(raw_points: Any, frames: List[Dict[str, Any]]) -> List[Dict
         return []
     fcnt = max(1, len(frames))
     out: List[Dict[str, Any]] = []
-    for raw in raw_points[:24]:
+    for raw in raw_points[:36]:
         if not isinstance(raw, dict):
             continue
         idx = len(out) + 1
@@ -161,6 +161,7 @@ def normalize_points(raw_points: Any, frames: List[Dict[str, Any]]) -> List[Dict
         else:
             key_points = []
         frame_summary = str(raw.get("frameSummary") or raw.get("boardText") or "").strip()[:260]
+        frame_takeaway = str(raw.get("frameTakeaway") or "").strip()[:140]
         context_bridge = str(raw.get("contextBridge") or "").strip()[:280]
         mnemonic = _clean_mnemonic_text(raw.get("mnemonic"))[:160]
         out.append(
@@ -175,6 +176,7 @@ def normalize_points(raw_points: Any, frames: List[Dict[str, Any]]) -> List[Dict
                 "bbox": _clean_bbox(raw.get("bbox")),
                 "title": re.sub(r"\s+", " ", str(raw.get("title") or f"节点 {idx}")).strip()[:28],
                 "frameSummary": frame_summary,
+                "frameTakeaway": frame_takeaway,
                 "keyPoints": key_points,
                 "mnemonic": mnemonic,
                 "contextBridge": context_bridge,
@@ -251,10 +253,12 @@ def _build_prompt(pattern_name: str, frames: List[Dict[str, Any]], transcript: s
         '  "narrativeFlow": ["[00:12] 1→2→…→N 连贯推进说明"],\n'
         '  "logicDiagram": {"nodes":[{"id":"N1","label":"简洁节点","stage":"concept"}],"edges":[{"from":"N1","to":"N2","label":""}]},\n'
         '  "attentionPoints": [{"id":1,"frameIndex":0,"timestamp":"00:12","kind":"problem","stage":"concept",'
-        '"keywords":["词1"],"bbox":[0.06,0.16,0.94,0.30],"title":"12字内标题",'
-        '"frameSummary":"先总结这张截图展示了什么","keyPoints":["直接写关键点，不强行包装为隐蔽细节"],'
-        '"mnemonic":"没有口诀就填空字符串","contextBridge":"与前后节点的衔接说明","summary":"一句话小结"}]\n'
-        "}"
+        '"keywords":["词1"],"bbox":[0.06,0.16,0.34,0.28],"title":"12字内要点标题",'
+        '"frameSummary":"概括整张截图内容","frameTakeaway":"一句话本帧小结（可只在同帧首条填写）",'
+        '"keyPoints":["精准说明该小框里的关键点"],"mnemonic":"没有口诀就填空字符串",'
+        '"contextBridge":"与前后帧的衔接说明","summary":"一句话小结"}]\n'
+        "}\n"
+        "标注框硬性要求：对实际看图的每一帧（inspect=true），请在同一 frameIndex 下拆出 2–4 个互不重叠、紧贴局部元素（如价格/指标栏、关键公式、报错行、K线区间、副图 MACD）的小框，严禁画一个覆盖整屏的大框；未看图的参考帧一律将 bbox 设为 null。"
     )
     frame_lines = [
         f"- frameIndex={i}, timestamp={f.get('timestampLabel', '00:00')}, inspect={bool(f.get('inspectRecommended', False))}, alignment={f.get('alignment', 'confirmed')}, speech={f.get('speechSegment', '')[:160]}"

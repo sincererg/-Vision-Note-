@@ -1,0 +1,42 @@
+# 视界笔记 (Vision-Note) — DeepSeek Harness (dsh) MCP 挂载补丁
+#
+# 使用方式：
+#   1. 将下方任意一种模式（二选一）追加到：~/.dsh/profiles/web/cordis.patch.yml
+#      （Windows 对应 %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml）
+#   2. 替换路径占位符为本机绝对路径（推荐统一使用正斜杠 /，避免 YAML 转义问题），
+#      或直接运行 `python install.py --target dsh` 自动生成带本机真实路径的片段。
+#   3. 挂载后，DSH 会将 8 个工具注册为 mcp__vision-note__vision_note_<tool_name>。
+
+# ---------- 方式一：本地 stdio 模式（推荐，零常驻端口） ----------
+- insert:
+    - id: mcp-vision-note
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: vision-note
+        transport: stdio
+        # 替换为你的 Python 3.10+ 可执行文件路径（如 C:/Python312/python.exe 或 python3）
+        command: 'python'
+        args:
+          # 替换为仓库内 mcp_server.py 的绝对路径
+          - '/ABSOLUTE/PATH/TO/vision-note/vision_note/mcp_server.py'
+        # 可选：覆盖默认视觉模式、最大看图帧数或 Vault 目录
+        # env:
+        #   VISION_NOTE_VISION_MODE: selective
+        #   VISION_NOTE_MAX_VISION_FRAMES: '3'
+        #   VISION_NOTE_VAULT_DIR: !!js process.env.VISION_NOTE_VAULT_DIR
+        #   OPENAI_API_KEY: !!js process.env.OPENAI_API_KEY
+
+# ---------- 方式二：Streamable HTTP 模式（适合独立常驻或远程服务） ----------
+# 先启动 HTTP MCP 服务：
+#   python /ABSOLUTE/PATH/TO/vision-note/vision_note/mcp_server.py --transport http --host 127.0.0.1 --port 8766
+#
+# - insert:
+#     - id: mcp-vision-note-http
+#       name: '@deepseek-ai/dsh-mcp-client'
+#       config:
+#         serverName: vision-note
+#         transport: streamable-http
+#         url: http://127.0.0.1:8766/mcp
+#         # 若在反向代理/网关层启用了 Bearer Token 鉴权，可取消下方注释：
+#         # headers:
+#         #   Authorization: !!js '`Bearer ${process.env.MCP_TOKEN}`'

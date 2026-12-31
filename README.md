@@ -21,7 +21,8 @@
   <a href="#核心亮点">核心亮点</a> •
   <a href="#实测-token-压缩数据">Token 实测</a> •
   <a href="#架构与工作流">架构图</a> •
-  <a href="#多平台一键接入指南">多平台接入</a> •
+  <a href="#小白-30-秒安装零代码直接能用">30 秒安装</a> •
+  <a href="#装好后怎么用像聊天一样发视频就行">怎么用</a> •
   <a href="#cli-速查">CLI 速查</a> •
   <a href="#环境变量说明">环境变量</a>
 </p>
@@ -93,51 +94,67 @@ flowchart LR
 
 ---
 
-## 快速开始
+## 小白 30 秒安装（零代码，直接能用）
 
-### 前置条件
+你**不需要懂 GitHub、不需要找命令行、也不需要看懂任何 JSON/YAML 代码**。只要把插件文件夹告诉你的 AI 软件它就会自己装好。
+
+### 方法一（最推荐）：发一句话给你的 AI，自动装好
+
+打开你平时用的 **AI 桌面软件的聊天输入框**（支持 **Antigravity、WorkBuddy、Claude Code、Cursor、Windsurf、Cline、Codex、DeepSeek Harness**），像平时聊天一样，**直接复制下面这句话发给它**：
+
+```text
+帮我下载并安装这个 GitHub 插件，并完成我当前软件的配置：https://github.com/sincererg/-Vision-Note-
+```
+
+接下来 AI 会自动替你做完 3 件事：
+1. 把本仓库代码下载到你的电脑里；
+2. 检查并提示是否缺少 `Python` 或 `FFmpeg`；
+3. 自动把插件挂载到你正在使用的 AI 软件里。
+
+> 中途如果软件弹窗问你「是否允许执行命令 / 访问文件」，看一眼确认后点 **允许** 就行。
+
+### 方法二：豆包工作模式（拖入压缩包）
+
+1. 点本页面右上角绿色 **`Code`** 按钮 → **`Download ZIP`** 下载并解压。
+2. 如果你电脑里已装好 Python，双击或让 AI 帮你跑一下 `python install.py --build-doubao-zip`，会生成 `dist/vision-note-doubao-skill.zip`。
+3. 打开豆包电脑端 → 左侧 **「插件·技能·伙伴 → 我的技能 → 新建 → 上传技能」**，把 `.zip` 文件拖进去即可。
+
+> **为什么在豆包 / WorkBuddy 的官方商店里搜不到名字？**
+> 官方内置商店需要走腾讯 / 字节开放平台人工审核上架。不需要等审核，用上面的「发链接让 AI 自动装」或「上传压缩包」就能立刻用上。
+
+<details>
+<summary><b>🔧 开发者手动安装与各平台详细配置（点击展开）</b></summary>
+
+#### 前置条件
 
 - **Python 3.10+**（零第三方运行时依赖）
 - **FFmpeg**（必需，用于音视频探测、场景分析与截图）
 - **yt-dlp**（可选，仅在直接输入公开视频链接时需要：`python -m pip install -U yt-dlp`）
 
-### 克隆仓库
+#### 克隆仓库与打印全部配置
 
 ```bash
 git clone https://github.com/sincererg/-Vision-Note-.git
 cd -Vision-Note-
-```
 
----
-
-## 多平台一键接入指南
-
-使用内置配置生成器可一键安装或打印各平台配置：
-
-```bash
-# 查看全平台（Claude Code / Cursor / Windsurf / Cline / Codex / dsh / 豆包 / ChatGPT）接入参数
+# 查看全平台（Claude Code / Cursor / Windsurf / Cline / Codex / dsh / 豆包 / WorkBuddy / ChatGPT）接入参数
 python install.py --print-config
 ```
 
-<details open>
-<summary><b>1. Antigravity</b></summary>
+#### 1. Antigravity
 
 ```bash
 python install.py --target antigravity
 ```
 自动复制插件与 Skill 到 `~/.gemini/config/plugins/vision-note`。
-</details>
 
-<details>
-<summary><b>2. Claude Code</b></summary>
+#### 2. Claude Code
 
 ```bash
 claude mcp add vision-note -- "python" "/ABSOLUTE/PATH/TO/vision-note/vision_note/mcp_server.py"
 ```
-</details>
 
-<details>
-<summary><b>3. Claude Desktop / Cursor / Windsurf / Cline</b></summary>
+#### 3. Claude Desktop / Cursor / Windsurf / Cline
 
 将以下配置合并进对应客户端的 MCP 配置文件：
 
@@ -151,10 +168,8 @@ claude mcp add vision-note -- "python" "/ABSOLUTE/PATH/TO/vision-note/vision_not
   }
 }
 ```
-</details>
 
-<details>
-<summary><b>4. OpenAI Codex</b></summary>
+#### 4. OpenAI Codex
 
 ```bash
 python install.py --target codex
@@ -166,10 +181,8 @@ python install.py --target codex
 command = "python"
 args = ["/ABSOLUTE/PATH/TO/vision-note/vision_note/mcp_server.py"]
 ```
-</details>
 
-<details>
-<summary><b>5. DeepSeek Harness (<code>dsh</code>)</b></summary>
+#### 5. DeepSeek Harness (`dsh`)
 
 一键生成带本机真实路径的 `cordis.patch.yml` 片段（基于 `@deepseek-ai/dsh-mcp-client`）：
 
@@ -179,10 +192,8 @@ python install.py --target dsh
 
 支持 `stdio` 与 `streamable-http` 两种挂载方式，完整说明、工具命名规范（`mcp__vision-note__vision_note_*`）及 **向 `awesome-dsh-plugin` / `dshplugin.app` 提交社区插件市场 PR 的步骤** 见：
 👉 [integrations/deepseek-harness/README.md](integrations/deepseek-harness/README.md) ｜ [cordis.patch.yml 模板](integrations/deepseek-harness/cordis.patch.yml)
-</details>
 
-<details>
-<summary><b>6. 豆包工作模式（Doubao Work）</b></summary>
+#### 6. 豆包工作模式（Doubao Work）
 
 1. 一键打包合规 `.zip` 技能包（`SKILL.md` 位于压缩包根目录）：
    ```bash
@@ -195,29 +206,40 @@ python install.py --target dsh
    python vision_note/mcp_server.py --transport http --host 127.0.0.1 --port 8766
    ```
 
-完整图文步骤、网关安全提示及公开商店上架说明见：
+完整步骤、网关安全提示及公开商店上架说明见：
 👉 [integrations/doubao-work/README.md](integrations/doubao-work/README.md)
-</details>
 
-<details>
-<summary><b>7. 腾讯 WorkBuddy</b></summary>
+#### 7. 腾讯 WorkBuddy
 
 ```bash
 python install.py --target workbuddy
 ```
 自动安装 Skill 到 `~/.workbuddy/skills/vision-note` 并打印 `mcp.json` 配置片段，合并到 `%USERPROFILE%\.workbuddy\mcp.json`（或 `~/.workbuddy/mcp.json`）后在客户端启用并信任即可。完整步骤见：
 👉 [integrations/workbuddy/README.md](integrations/workbuddy/README.md) ｜ [mcp.json 模板](integrations/workbuddy/mcp.json)
-</details>
 
-<details>
-<summary><b>8. ChatGPT Connectors / 远程 Streamable HTTP MCP</b></summary>
+#### 8. ChatGPT Connectors / 远程 Streamable HTTP MCP
 
 ```bash
 python vision_note/mcp_server.py --transport http --host 127.0.0.1 --port 8766
 ```
 健康检查：`GET http://127.0.0.1:8766/health` ｜ MCP 端点：`POST http://127.0.0.1:8766/mcp`。
 若需对云端客户端开放，请务必通过带 TLS 与鉴权的反向代理 / 隧道暴露。
+
 </details>
+
+---
+
+## 装好后怎么用？（像聊天一样发视频就行）
+
+装完不需要打开任何新软件，直接在你平时和 AI 聊天的输入框里说人话：
+
+1. **整理新视频**：把 1 个或多个视频文件 / 文件夹直接**拖进聊天框**（或者贴一个公开视频链接），说：
+   > `帮我用视界笔记整理这个视频`
+   （AI 会自动生成 `note.md` 和双击就能看的 `document.html`，里面含「一眼抓重点」、多点小框标注 + 旁侧要点小结、以及思维逻辑图。）
+2. **回查旧笔记**：想复习某个知识点时直接问：
+   > `在我的视界笔记里搜一下「MA60」相关的笔记`
+3. **清理占空间的大视频**：看完笔记满意后说：
+   > `这份笔记满意，帮我删掉原视频（保留截图和文档）`
 
 ---
 
